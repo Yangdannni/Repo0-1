@@ -1,8 +1,9 @@
-from flask import Blueprint, render_template, request
+from flask import Blueprint, render_template, request, current_app
 from flask_login import login_required, current_user
 from sqlalchemy import desc
 
 from applications.common import curd
+from applications.common.admin import admin_log
 from applications.common.curd import enable_status, disable_status
 from applications.common.utils.http import table_api, fail_api, success_api
 from applications.common.utils.rights import authorize
@@ -13,6 +14,21 @@ from applications.models import Role, Dept
 from applications.models import User, AdminLog
 
 bp = Blueprint('user', __name__, url_prefix='/user')
+
+
+def get_delete_protected_reason(user):
+    if not user:
+        return "用户不存在"
+    if user.id == current_user.id:
+        return "不能删除当前登录用户"
+    if user.username == current_app.config.get("SUPERADMIN"):
+        return "不能删除超级管理员"
+    return None
+
+
+def remove_user_with_roles(user):
+    user.role = []
+    db.session.delete(user)
 
 
 # 用户管理
@@ -97,16 +113,69 @@ def save():
 
 # 删除用户
 @bp.delete('/remove/<int:id>')
-@authorize("system:user:remove", log=True)
+@authorize("system:user:remove")
 def delete(id):
     user = User.query.filter_by(id=id).first()
-    user.role = []
+    reason = get_delete_protected_reason(user)
+    if reason:
+        admin_log(request, False, desc=f"删除用户失败: user_id={id}, reason={reason}")
+        return fail_api(msg=reason)
 
-    res = User.query.filter_by(id=id).delete()
+    username = user.username
+    remove_user_with_roles(user)
     db.session.commit()
-    if not res:
-        return fail_api(msg="删除失败")
+    admin_log(request, True, desc=f"删除用户成功: user_id={id}, username={username}")
     return success_api(msg="删除成功")
+
+
+@bp.delete('/batchRemove')
+@authorize("system:user:remove")
+def batch_remove():
+    payload = request.get_json(silent=True) or {}
+    raw_ids = payload.get('ids') or request.values.getlist('ids[]') or request.values.getlist('ids')
+    if not raw_ids:
+        admin_log(request, False, desc="批量删除用户失败: 未提供删除 ID")
+        return fail_api(msg="未提供删除 ID")
+
+    success_users = []
+    protected_msgs = []
+    seen_ids = set()
+
+    for raw_id in raw_ids:
+        if str(raw_id) in seen_ids:
+            continue
+        seen_ids.add(str(raw_id))
+
+        if not str(raw_id).isdigit():
+            protected_msgs.append(f"ID {raw_id}: 参数错误")
+            continue
+
+        user_id = int(raw_id)
+        user = User.query.filter_by(id=user_id).first()
+        reason = get_delete_protected_reason(user)
+        if reason:
+            protected_msgs.append(f"ID {user_id}: {reason}")
+            continue
+
+        success_users.append((user_id, user.username))
+        remove_user_with_roles(user)
+
+    db.session.commit()
+
+    if success_users:
+        success_desc = ', '.join([f"{user_id}:{username}" for user_id, username in success_users])
+        if protected_msgs:
+            protect_desc = '; '.join(protected_msgs)
+            msg = f"批量删除完成，成功删除 {len(success_users)} 个用户，未删除 {len(protected_msgs)} 个用户：{protect_desc}"
+            admin_log(request, True, desc=f"批量删除用户部分成功: success=[{success_desc}], protected=[{protect_desc}]")
+            return success_api(msg=msg)
+
+        admin_log(request, True, desc=f"批量删除用户成功: success=[{success_desc}]")
+        return success_api(msg=f"批量删除成功，共删除 {len(success_users)} 个用户")
+
+    protect_desc = '; '.join(protected_msgs)
+    admin_log(request, False, desc=f"批量删除用户失败: protected=[{protect_desc}]")
+    return fail_api(msg=f"批量删除失败，未删除任何用户：{protect_desc}")
 
 
 #  编辑用户

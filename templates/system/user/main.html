@@ -61,6 +61,12 @@
             新增
         </button>
     {% endif %}
+    {% if authorize("system:user:remove") %}
+        <button class="layui-btn layui-btn-sm" lay-event="batchRemove">
+            <i class="pear-icon pear-icon-ashbin"></i>
+            删除
+        </button>
+    {% endif %}
     <button class="layui-btn layui-btn-sm" lay-event="collasped">
         <i class="pear-icon pear-icon-modular"></i>
         高级
@@ -109,6 +115,7 @@
         // 表格数据
         let cols = [
             [
+                {type: 'checkbox'},
                 {title: '编号', field: 'id', align: 'center'},
                 {title: '姓名', field: 'realname', align: 'center', width: 110},
                 {title: '账号', field: 'username', align: 'center'},
@@ -123,6 +130,7 @@
         // 渲染表格数据
         table.render({
             elem: '#user-table',
+            id: 'user-table',
             url: MODULE_PATH + 'data',
             page: true,
             cols: cols,
@@ -191,7 +199,7 @@
                 $('.user-main').toggleClass('user-collasped')
                 table.resize()
             }
-        })
+        });
 
         form.on('submit(user-query)', function (data) {
             window.refresh(data.field)
@@ -207,7 +215,7 @@
             }
             let loading = layer.load()
             $.ajax({
-                url: '{{ url_for('system.user.main') }}' + operate,
+                url: MODULE_PATH + operate,
                 data: JSON.stringify({userId: this.value}),
                 dataType: 'json',
                 contentType: 'application/json',
@@ -265,6 +273,43 @@
             })
         }
 
+        window.batchRemove = function () {
+            let checked = table.checkStatus('user-table').data
+            if (checked.length === 0) {
+                layer.msg('未选中数据', {
+                    icon: 3,
+                    time: 1000
+                })
+                return false
+            }
+
+            let ids = []
+            $.each(checked, function (index, element) {
+                ids.push(element.id)
+            })
+
+            layer.confirm('确定要删除选中用户', {icon: 3, title: '提示'}, function (index) {
+                layer.close(index)
+                let loading = layer.load()
+                $.ajax({
+                    url: MODULE_PATH + 'batchRemove',
+                    data: JSON.stringify({ids: ids}),
+                    dataType: 'json',
+                    contentType: 'application/json',
+                    type: 'delete',
+                    success: function (result) {
+                        layer.close(loading)
+                        if (result.success) {
+                            popup.success(result.msg, function () {
+                                table.reload('user-table')
+                            })
+                        } else {
+                            popup.failure(result.msg)
+                        }
+                    }
+                })
+            })
+        }
 
         window.refresh = function (param) {
             table.reload('user-table', {where: param})
