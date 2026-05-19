@@ -86,18 +86,18 @@ def power(_id):
 @authorize("system:role:main", log=True)
 def get_role_power(id):
     role = Role.query.filter_by(id=id).first()
-    check_powers = role.power
-    check_powers_list = []
-    for cp in check_powers:
-        check_powers_list.append(cp.id)
+    if not role:
+        return jsonify({
+            "data": [],
+            "status": {"code": 404, "message": "角色不存在"}
+        })
+
+    check_power_ids = {power.id for power in role.power}
     powers = Power.query.all()
-    power_schema = PowerOutSchema2(many=True)  # 用已继承ma.ModelSchema类的自定制类生成序列化类
-    output = power_schema.dump(powers)  # 生成可序列化对象
-    for i in output:
-        if int(i.get("powerId")) in check_powers_list:
-            i["checkArr"] = "1"
-        else:
-            i["checkArr"] = "0"
+    power_schema = PowerOutSchema2(many=True)
+    output = power_schema.dump(powers)
+    for item in output:
+        item["checkArr"] = "1" if item.get("powerId") in check_power_ids else "0"
     res = {
         "data": output,
         "status": {"code": 200, "message": "默认"}
@@ -110,16 +110,20 @@ def get_role_power(id):
 @authorize("system:role:edit", log=True)
 def save_role_power():
     req_form = request.form
-    power_ids = req_form.get("powerIds")
-    power_list = power_ids.split(',')
+    power_ids = req_form.get("powerIds", "")
     role_id = req_form.get("roleId")
     role = Role.query.filter_by(id=role_id).first()
 
     if not role:
         return fail_api(msg="角色不存在")
 
-    powers = Power.query.filter(Power.id.in_(power_list)).all()
-    role.power = powers
+    power_list = [int(pid) for pid in power_ids.split(',') if pid]
+    if power_list:
+        powers = Power.query.filter(Power.id.in_(power_list)).all()
+        power_map = {p.id: p for p in powers}
+        role.power = [power_map[pid] for pid in power_list if pid in power_map]
+    else:
+        role.power = []
 
     db.session.commit()
     return success_api(msg="授权成功")

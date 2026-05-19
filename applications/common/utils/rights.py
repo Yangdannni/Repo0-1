@@ -1,7 +1,35 @@
 from functools import wraps
-from flask import abort, request, jsonify, session, current_app
+from flask import abort, request, jsonify, current_app
 from flask_login import login_required, current_user
 from applications.common.admin import admin_log
+from applications.models import Power
+
+
+def get_user_powers(user=None):
+    if user is None:
+        user = current_user
+
+    if not getattr(user, 'is_authenticated', False):
+        return []
+
+    if getattr(user, 'username', None) == current_app.config.get("SUPERADMIN"):
+        return Power.query.filter(Power.enable == 1).all()
+
+    powers = []
+    seen = set()
+    for role in user.role:
+        if role.enable == 0:
+            continue
+        for p in role.power:
+            if p.enable == 0 or p.id in seen:
+                continue
+            seen.add(p.id)
+            powers.append(p)
+    return powers
+
+
+def get_user_power_codes(user=None):
+    return [p.code for p in get_user_powers(user)]
 
 
 def authorize(power: str, log: bool = False):
@@ -18,7 +46,6 @@ def authorize(power: str, log: bool = False):
         @login_required
         @wraps(func)
         def wrapper(*args, **kwargs):
-            # 定义管理员的id为1
             if current_user.username == current_app.config.get("SUPERADMIN"):
 
                 if log:
@@ -26,7 +53,7 @@ def authorize(power: str, log: bool = False):
 
                 return func(*args, **kwargs)
 
-            if not power in session.get('permissions'):
+            if power not in get_user_power_codes(current_user):
                 if log:
                     admin_log(request=request, is_access=False)
                 if request.method == 'GET':
