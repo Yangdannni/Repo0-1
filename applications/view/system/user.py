@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request
+from flask import Blueprint, render_template, request, current_app
 from flask_login import login_required, current_user
 from sqlalchemy import desc
 
@@ -100,6 +100,17 @@ def save():
 @authorize("system:user:remove", log=True)
 def delete(id):
     user = User.query.filter_by(id=id).first()
+    if not user:
+        return fail_api(msg="用户不存在")
+    
+    # 不能删除自己
+    if current_user.id == id:
+        return fail_api(msg="不能删除当前登录用户")
+    
+    # 不能删除超级管理员
+    if user.username == current_app.config.get("SUPERADMIN"):
+        return fail_api(msg="不能删除超级管理员")
+    
     user.role = []
 
     res = User.query.filter_by(id=id).delete()
@@ -234,3 +245,50 @@ def dis_enable():
             return fail_api(msg="出错啦")
         return success_api(msg="禁用成功")
     return fail_api(msg="数据错误")
+
+
+# 批量删除用户
+@bp.delete('/batchRemove')
+@authorize("system:user:remove", log=True)
+def batch_remove():
+    ids = request.get_json(force=True).get('ids')
+    if not ids:
+        return fail_api(msg="未提供删除 ID")
+    
+    success_ids = []
+    fail_ids = []
+    fail_reasons = []
+    
+    for id in ids:
+        user = User.query.filter_by(id=id).first()
+        
+        if not user:
+            fail_ids.append(id)
+            fail_reasons.append(f"用户 ID {id} 不存在")
+            continue
+        
+        # 不能删除自己
+        if current_user.id == id:
+            fail_ids.append(id)
+            fail_reasons.append(f"不能删除当前登录用户 (ID: {id})")
+            continue
+        
+        # 不能删除超级管理员
+        if user.username == current_app.config.get("SUPERADMIN"):
+            fail_ids.append(id)
+            fail_reasons.append(f"不能删除超级管理员 (ID: {id})")
+            continue
+        
+        # 可以删除的用户
+        user.role = []
+        db.session.delete(user)
+        success_ids.append(id)
+    
+    db.session.commit()
+    
+    if success_ids and not fail_ids:
+        return success_api(msg=f"批量删除成功，共删除 {len(success_ids)} 个用户")
+    elif success_ids and fail_ids:
+        return success_api(msg=f"批量删除完成，成功删除 {len(success_ids)} 个用户，{len(fail_ids)} 个用户被保护：{'; '.join(fail_reasons)}")
+    else:
+        return fail_api(msg=f"批量删除失败：{'; '.join(fail_reasons)}")

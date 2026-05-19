@@ -11,4 +11,6 @@ def init_login_manager(app):
     def load_user(user_id):
         from applications.models import User
         user = User.query.get(int(user_id))
-        return user
+        if user and user.enable == 1:
+            return user
+        return None
