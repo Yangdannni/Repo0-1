@@ -1,0 +1,11 @@
+# 构建的相关文件
+README.md
+
+# Python 相关文件
+migrations/
+instance/
+flask_session/
+venv/
+.idea/
+*.log
+*.db
