@@ -1,7 +1,7 @@
 import copy
 from collections import OrderedDict
 
-from flask import jsonify, current_app, Blueprint, render_template
+from flask import jsonify, current_app, Blueprint, render_template, session
 from flask_login import login_required, current_user
 
 from ...common.utils.http import table_api
@@ -9,6 +9,28 @@ from ...models import Power
 from ...schemas import PowerOutSchema
 
 bp = Blueprint('rights', __name__, url_prefix='/rights')
+
+
+def is_role_changed(user):
+    """检查用户的角色是否发生了权限变更"""
+    if user.username == current_app.config.get("SUPERADMIN"):
+        return False, None, None
+
+    old_role_times = session.get('role_update_times', {})
+    if not old_role_times:
+        return False, None, None
+
+    for role in user.role:
+        if role.enable == 0:
+            continue
+
+        old_time = old_role_times.get(role.id)
+        current_time = role.update_time.timestamp() if role.update_time else 0
+
+        if old_time is None or current_time > old_time:
+            return True, role.id, role.name
+
+    return False, None, None
 
 
 # 渲染配置
@@ -202,6 +224,11 @@ def message():
 @bp.get('/menu')
 @login_required
 def menu():
+    # 检查角色权限是否变更
+    changed, role_id, role_name = is_role_changed(current_user)
+    if changed:
+        return jsonify(code=403, msg=f"您的角色「{role_name}」权限已变更，请重新登录！")
+
     if current_user.username != current_app.config.get("SUPERADMIN"):
         role = current_user.role
         powers = []

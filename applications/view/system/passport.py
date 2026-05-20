@@ -59,14 +59,18 @@ def login_post():
         # 授权路由存入session
         role = current_user.role
         user_power = []
+        # 记录每个角色的最新更新时间到session
+        role_update_times = {}
         for i in role:
             if i.enable == 0:
                 continue
+            role_update_times[i.id] = i.update_time.timestamp() if i.update_time else 0
             for p in i.power:
                 if p.enable == 0:
                     continue
                 user_power.append(p.code)
         session['permissions'] = user_power
+        session['role_update_times'] = role_update_times
         # # 角色存入session
         # roles = []
         # for role in current_user.role.all():

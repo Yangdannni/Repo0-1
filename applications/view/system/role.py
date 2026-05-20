@@ -120,6 +120,9 @@ def save_role_power():
 
     powers = Power.query.filter(Power.id.in_(power_list)).all()
     role.power = powers
+    # 更新角色的 update_time 来标记权限变更
+    from datetime import datetime
+    role.update_time = datetime.now()
 
     db.session.commit()
     return success_api(msg="授权成功")
