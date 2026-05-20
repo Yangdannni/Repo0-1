@@ -8,13 +8,10 @@ from applications.models import Power
 
 class PowerSchema(SQLAlchemyAutoSchema):
     class Meta:
-        model = Power  # table = models.Album.__table__
-        # include_relationships = True  # 输出模型对象时同时对外键，是否也一并进行处理
-        include_fk = True  # 序列化阶段是否也一并返回主键
-        # fields= ["id","name"] # 启动的字段列表
-        # exclude = ["id","name"] # 排除字段列表
+        model = Power
+        include_fk = True
 
-# 权限models序列化类
+
 class PowerOutSchema(ma.Schema):
     id = fields.Integer()
     title = fields.Str(attribute="name")
@@ -30,7 +27,7 @@ class PowerOutSchema(ma.Schema):
     enable = fields.Integer()
 
 
-class PowerOutSchema2(ma.Schema):  # 序列化类
+class PowerOutSchema2(ma.Schema):
     powerId = fields.Str(attribute="id")
     powerName = fields.Str(attribute="name")
     powerType = fields.Str(attribute="type")
@@ -42,3 +39,65 @@ class PowerOutSchema2(ma.Schema):  # 序列化类
     create_time = fields.DateTime()
     update_time = fields.DateTime()
     enable = fields.Integer()
+
+
+def _normalize_tree_value(value):
+    if value in (None, '', 'None'):
+        return 0
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return value
+
+
+def _normalize_sort_value(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def build_power_tree_items(items, id_field='id', parent_id_field='parent_id', sort_field='sort', children_field='children'):
+    nodes = [dict(item) for item in items]
+    node_map = {}
+
+    for node in nodes:
+        node[children_field] = []
+        node_map[_normalize_tree_value(node.get(id_field))] = node
+
+    root_nodes = []
+    for node in nodes:
+        parent_id = _normalize_tree_value(node.get(parent_id_field))
+        if parent_id == 0 or parent_id not in node_map:
+            root_nodes.append(node)
+        else:
+            node_map[parent_id][children_field].append(node)
+
+    def sort_nodes(current_nodes):
+        current_nodes.sort(key=lambda item: (_normalize_sort_value(item.get(sort_field)), _normalize_tree_value(item.get(id_field))))
+        for current_node in current_nodes:
+            sort_nodes(current_node.get(children_field, []))
+
+    sort_nodes(root_nodes)
+    return root_nodes
+
+
+def flatten_power_tree_items(items, id_field='id', parent_id_field='parent_id', sort_field='sort', children_field='children'):
+    tree = build_power_tree_items(
+        items,
+        id_field=id_field,
+        parent_id_field=parent_id_field,
+        sort_field=sort_field,
+        children_field=children_field,
+    )
+    flat_nodes = []
+
+    def walk(nodes):
+        for node in nodes:
+            current_node = dict(node)
+            children = current_node.pop(children_field, [])
+            flat_nodes.append(current_node)
+            walk(children)
+
+    walk(tree)
+    return flat_nodes
