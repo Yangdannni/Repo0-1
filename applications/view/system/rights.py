@@ -7,6 +7,7 @@ from flask_login import login_required, current_user
 from ...common.utils.http import table_api
 from ...models import Power
 from ...schemas import PowerOutSchema
+from applications.common.utils.rights import authorize, _check_role_changed
 
 bp = Blueprint('rights', __name__, url_prefix='/rights')
 
@@ -202,6 +203,8 @@ def message():
 @bp.get('/menu')
 @login_required
 def menu():
+    _check_role_changed(current_user)
+
     if current_user.username != current_app.config.get("SUPERADMIN"):
         role = current_user.role
         powers = []
