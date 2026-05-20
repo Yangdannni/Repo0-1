@@ -2,6 +2,7 @@ from flask import Blueprint, session, redirect, url_for, render_template, reques
 from flask_login import current_user, login_user, login_required, logout_user
 
 from applications.common.admin import get_captcha, login_log
+from applications.common.utils.rights import refresh_user_session_permissions, PERMISSION_REFRESH_NOTICE_KEY, ROLE_VERSION_SESSION_KEY
 from applications.common.utils.http import fail_api, success_api
 from applications.models import User
 
@@ -57,16 +58,20 @@ def login_post():
         # 记录登录日志
         login_log(request, uid=user.id, is_access=True)
         # 授权路由存入session
-        role = current_user.role
-        user_power = []
-        for i in role:
-            if i.enable == 0:
-                continue
-            for p in i.power:
-                if p.enable == 0:
+        if user.role:
+            role = user.role
+            if hasattr(role, 'all'):
+                role_list = role.all()
+            else:
+                role_list = list(role)
+            role_ids = []
+            for i in role_list:
+                if i.enable == 0:
                     continue
-                user_power.append(p.code)
-        session['permissions'] = user_power
+                role_ids.append(i.id)
+            session['role_ids'] = role_ids
+
+        refresh_user_session_permissions(user)
         # # 角色存入session
         # roles = []
         # for role in current_user.role.all():
@@ -85,7 +90,9 @@ def login_post():
 def logout():
     logout_user()
 
-    if 'permissions' in session:
-        session.pop('permissions')
+    session.pop('role_ids', None)
+    session.pop('permissions', None)
+    session.pop(ROLE_VERSION_SESSION_KEY, None)
+    session.pop(PERMISSION_REFRESH_NOTICE_KEY, None)
 
     return success_api(msg="注销成功")
