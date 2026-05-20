@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from flask import Blueprint, render_template, request, jsonify
 from flask_login import login_required
 
@@ -120,6 +122,7 @@ def save_role_power():
 
     powers = Power.query.filter(Power.id.in_(power_list)).all()
     role.power = powers
+    role.update_time = datetime.now()
 
     db.session.commit()
     return success_api(msg="授权成功")

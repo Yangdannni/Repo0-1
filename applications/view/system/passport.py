@@ -3,6 +3,7 @@ from flask_login import current_user, login_user, login_required, logout_user
 
 from applications.common.admin import get_captcha, login_log
 from applications.common.utils.http import fail_api, success_api
+from applications.common.utils.rights import refresh_user_permission_session, ROLE_VERSION_SESSION_KEY, PERMISSION_REFRESH_SESSION_KEY
 from applications.models import User
 
 bp = Blueprint('passport', __name__, url_prefix='/passport')
@@ -52,27 +53,10 @@ def login_post():
         return fail_api(msg="用户被暂停使用")
 
     if username == user.username and user.validate_password(password):
-        # 登录
         login_user(user, remember=remember)
-        # 记录登录日志
         login_log(request, uid=user.id, is_access=True)
-        # 授权路由存入session
-        role = current_user.role
-        user_power = []
-        for i in role:
-            if i.enable == 0:
-                continue
-            for p in i.power:
-                if p.enable == 0:
-                    continue
-                user_power.append(p.code)
-        session['permissions'] = user_power
-        # # 角色存入session
-        # roles = []
-        # for role in current_user.role.all():
-        #     roles.append(role.id)
-        # session['role'] = [roles]
-
+        refresh_user_permission_session(current_user)
+        session.pop(PERMISSION_REFRESH_SESSION_KEY, None)
         return success_api(msg="登录成功")
 
     login_log(request, uid=user.id, is_access=False)
@@ -84,8 +68,7 @@ def login_post():
 @login_required
 def logout():
     logout_user()
-
-    if 'permissions' in session:
-        session.pop('permissions')
-
+    session.pop('permissions', None)
+    session.pop(ROLE_VERSION_SESSION_KEY, None)
+    session.pop(PERMISSION_REFRESH_SESSION_KEY, None)
     return success_api(msg="注销成功")
