@@ -5,7 +5,6 @@
     {% include 'system/common/header.html' %}
 </head>
 <body class="pear-container">
-
 <div class="layui-card">
     <div class="layui-card-body">
         <div class="layui-tab layui-tab-card">
@@ -26,7 +25,6 @@
 </div>
 </body>
 
-
 <script type="text/html" id="log-createTime">
     {{ '  {{layui.util.toDateString(d.create_time,  "yyyy-MM-dd HH:mm:ss")}' |safe }}}
 </script>
@@ -37,14 +35,19 @@
     <span style="color: red">失败</span>
     {{# } }}'|safe }}
 </script>
+<script type="text/html" id="log-operate-toolbar">
+    {% if authorize("system:log:main") %}
+    <button class="layui-btn layui-btn-sm" lay-event="exportCsv">
+        <i class="layui-icon layui-icon-export"></i>
+        导出 CSV
+    </button>
+    {% endif %}
+</script>
 {% include 'system/common/footer.html' %}
 <script>
-    layui.use(['table', 'form', 'jquery', 'element', 'util'], function () {
+    layui.use(['table', 'element', 'util'], function () {
         let table = layui.table
-        let form = layui.form
-
         let MODULE_PATH = '/system/log/'
-
         let cols = [
             [
                 {title: '编号', field: 'id', align: 'center', width: 80},
@@ -65,21 +68,16 @@
             page: true,
             cols: cols,
             skin: 'line',
-            toolbar: false
+            toolbar: '#log-operate-toolbar'
         })
 
         table.render({
             elem: '#log-login-table',
             url: MODULE_PATH + 'loginLog',
             page: true,
-            cols: JSON.parse(JSON.stringify(cols)),  // 复制对象
+            cols: JSON.parse(JSON.stringify(cols)),
             skin: 'line',
             toolbar: false
-        })
-
-        form.on('submit(dict-type-query)', function (data) {
-            table.reload('dict-type-table', {where: data.field})
-            return false
         })
 
         table.on('tool(log-operate-table)', function (obj) {
@@ -93,6 +91,16 @@
                 window.info(obj)
             }
         })
+
+        table.on('toolbar(log-operate-table)', function (obj) {
+            if (obj.event === 'exportCsv') {
+                window.exportOperateLog()
+            }
+        })
+
+        window.exportOperateLog = function () {
+            window.open(MODULE_PATH + 'operateLog/exportCsv', '_blank')
+        }
 
         window.info = function (obj) {
             layer.open({
