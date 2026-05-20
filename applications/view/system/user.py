@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request
+from flask import Blueprint, render_template, request, current_app
 from flask_login import login_required, current_user
 from sqlalchemy import desc
 
@@ -95,18 +95,91 @@ def save():
     return success_api(msg="增加成功")
 
 
+def _get_delete_protected_reason(user):
+    """检查用户是否受删除保护，返回保护原因字符串或 None"""
+    if not user:
+        return "用户不存在"
+    if user.id == current_user.id:
+        return "不能删除当前登录用户"
+    if user.username == current_app.config.get("SUPERADMIN"):
+        return "不能删除超级管理员"
+    return None
+
+
 # 删除用户
 @bp.delete('/remove/<int:id>')
 @authorize("system:user:remove", log=True)
 def delete(id):
     user = User.query.filter_by(id=id).first()
-    user.role = []
 
+    reason = _get_delete_protected_reason(user)
+    if reason:
+        return fail_api(msg=reason)
+
+    user.role = []
     res = User.query.filter_by(id=id).delete()
     db.session.commit()
     if not res:
         return fail_api(msg="删除失败")
     return success_api(msg="删除成功")
+
+
+# 批量删除用户
+@bp.delete('/batchRemove')
+@authorize("system:user:remove", log=True)
+def batch_remove():
+    payload = request.get_json(silent=True) or {}
+    raw_ids = payload.get('ids') or request.values.getlist('ids[]') or request.values.getlist('ids')
+    if not raw_ids:
+        return fail_api(msg="未提供删除 ID")
+
+    success_list = []
+    protected_list = []
+    not_found_list = []
+
+    seen_ids = set()
+    for raw_id in raw_ids:
+        try:
+            uid = int(raw_id)
+        except (TypeError, ValueError):
+            not_found_list.append({'id': str(raw_id), 'reason': 'ID 格式无效'})
+            continue
+
+        if uid in seen_ids:
+            continue
+        seen_ids.add(uid)
+
+        user = User.query.filter_by(id=uid).first()
+        reason = _get_delete_protected_reason(user)
+        if reason:
+            protected_list.append({'id': uid, 'reason': reason})
+            continue
+
+        user.role = []
+        User.query.filter_by(id=uid).delete()
+        success_list.append({'id': uid, 'username': user.username})
+
+    if success_list or protected_list or not_found_list:
+        db.session.commit()
+
+    # 组装返回消息
+    msg_parts = []
+    if success_list:
+        usernames = ', '.join([u['username'] for u in success_list])
+        msg_parts.append(f"成功删除 {len(success_list)} 个用户({usernames})")
+    if protected_list:
+        details = '; '.join([f"ID {p['id']}: {p['reason']}" for p in protected_list])
+        msg_parts.append(f"{len(protected_list)} 个用户受保护({details})")
+    if not_found_list:
+        ids_str = ', '.join([nf['id'] for nf in not_found_list])
+        msg_parts.append(f"{len(not_found_list)} 个用户不存在或 ID 无效({ids_str})")
+
+    msg = '; '.join(msg_parts) if msg_parts else '无有效操作'
+
+    if not success_list and protected_list:
+        return fail_api(msg=msg)
+
+    return success_api(msg=msg)
 
 
 #  编辑用户

@@ -202,6 +202,8 @@ def message():
 @bp.get('/menu')
 @login_required
 def menu():
+    if getattr(current_user, 'enable', 0) != 1:
+        return jsonify([])
     if current_user.username != current_app.config.get("SUPERADMIN"):
         role = current_user.role
         powers = []
