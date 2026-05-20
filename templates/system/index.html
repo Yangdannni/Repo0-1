@@ -94,34 +94,61 @@
 <script src="{{ url_for('static', filename='system/component/pear/pear.js') }}"></script>
 <!-- 框 架 初 始 化 -->
 <script>
-    layui.use(['admin', 'jquery', 'popup'], function () {
+    layui.use(['admin', 'jquery', 'popup', 'layer'], function () {
         var admin = layui.admin;
         var popup = layui.popup;
         var $ = layui.jquery;
+        var layer = layui.layer;
+        var permissionRefreshNotice = {{ permission_refresh_notice|tojson }};
+        var permissionRefreshLocked = false;
 
-        // yml | json | api
+        function showPermissionRefresh(message) {
+            if (permissionRefreshLocked) {
+                return;
+            }
+            permissionRefreshLocked = true;
+            layer.alert(message, {
+                icon: 7,
+                title: '权限已更新',
+                closeBtn: 0
+            }, function (index) {
+                layer.close(index);
+                location.href = '{{ url_for('index.index') }}';
+            });
+        }
+
+        $(document).ajaxError(function (event, xhr) {
+            if (xhr.status !== 403) {
+                return;
+            }
+            var refreshFlag = xhr.getResponseHeader('X-Permission-Refresh');
+            if (refreshFlag !== '1') {
+                return;
+            }
+            location.href = '{{ url_for('index.index') }}';
+        });
+
+        if (permissionRefreshNotice) {
+            showPermissionRefresh(permissionRefreshNotice);
+        }
+
         admin.setConfigurationPath("{{ url_for('system.rights.configs') }}");
 
-        // 主题色自动通知子页面
         admin._changeTheme = admin.changeTheme;
         admin.changeTheme = function () {
-            admin._changeTheme();  // 调用原方法
-
-            /* 遍历所有 iframe 更改主题色 */
+            admin._changeTheme();
             const variableKey = "--global-primary-color";
             const variableVal = localStorage.getItem("theme-color-color");
             const iframes = document.querySelectorAll('iframe');
             iframes.forEach(function (iframe) {
                 try {
                     const iframeDocument = iframe.contentDocument || iframe.contentWindow.document;
-                    // 设置 iframe 中的主题色
                     iframeDocument.documentElement.style.setProperty(variableKey, variableVal);
                 } catch (e) {
                 }
             });
         }
 
-        // 夜间模式切换通知子页面
         admin._switchTheme = admin.switchTheme
         admin.switchTheme = function (checked) {
             admin.isdrak = checked;
@@ -142,10 +169,8 @@
             });
         }
 
-        // 渲染
         admin.render();
 
-        // 注销
         admin.logout(function () {
             let loading = layer.load()
             $.ajax({

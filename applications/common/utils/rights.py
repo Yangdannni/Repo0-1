@@ -1,38 +1,98 @@
 from functools import wraps
-from flask import abort, request, jsonify, session, current_app
+from flask import abort, request, jsonify, session, current_app, make_response, url_for
 from flask_login import login_required, current_user
 from applications.common.admin import admin_log
 
 
-def authorize(power: str, log: bool = False):
-    """
-    用户权限判断，用于判断目前会话用户是否拥有访问权限。
-    在模板中有与之对应的全局非修饰函数 authorize ，此函数定义位于 `applications/extensions/init_template_directives.py` 。
+PERMISSION_REFRESH_HEADER = 'X-Permission-Refresh'
+PERMISSION_REFRESH_SESSION_KEY = 'permission_refresh_notice'
+ROLE_VERSION_SESSION_KEY = 'role_permission_versions'
 
-    :param power: 权限标识
-    :type power: str
-    :param log: 是否记录日志, defaults to False
-    :type log: bool, optional
-    """
+
+def get_user_roles(user):
+    role_query = user.role
+    if hasattr(role_query, 'all'):
+        return role_query.all()
+    return list(role_query)
+
+
+def build_user_permissions(user):
+    permissions = []
+    seen_codes = set()
+    for role in get_user_roles(user):
+        if role.enable == 0:
+            continue
+        for power in role.power:
+            if power.enable == 0 or power.code in seen_codes:
+                continue
+            seen_codes.add(power.code)
+            permissions.append(power.code)
+    return permissions
+
+
+def build_role_permission_versions(user):
+    versions = {}
+    for role in get_user_roles(user):
+        versions[str(role.id)] = role.update_time.isoformat() if role.update_time else ''
+    return versions
+
+
+def refresh_user_permission_session(user):
+    session['permissions'] = build_user_permissions(user)
+    session[ROLE_VERSION_SESSION_KEY] = build_role_permission_versions(user)
+
+
+def get_permission_refresh_message():
+    return '您的角色权限已更新，请刷新页面或重新登录后重试'
+
+
+def check_permission_refresh(user):
+    if user.username == current_app.config.get("SUPERADMIN"):
+        return False, None
+    current_versions = build_role_permission_versions(user)
+    session_versions = session.get(ROLE_VERSION_SESSION_KEY)
+    if session_versions is None:
+        refresh_user_permission_session(user)
+        return False, None
+    if current_versions != session_versions:
+        refresh_user_permission_session(user)
+        message = get_permission_refresh_message()
+        session[PERMISSION_REFRESH_SESSION_KEY] = message
+        return True, message
+    return False, None
+
+
+def build_permission_refresh_response(_message):
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        response = make_response('', 403)
+        response.headers[PERMISSION_REFRESH_HEADER] = '1'
+        return response
+    html = '<script>window.top.location.href="%s";</script>' % url_for('index.index')
+    return make_response(html, 403)
+
+
+def authorize(power: str, log: bool = False):
     def decorator(func):
         @login_required
         @wraps(func)
         def wrapper(*args, **kwargs):
-            # 定义管理员的id为1
             if current_user.username == current_app.config.get("SUPERADMIN"):
-
                 if log:
                     admin_log(request=request, is_access=True)
-
                 return func(*args, **kwargs)
 
-            if not power in session.get('permissions'):
+            changed, message = check_permission_refresh(current_user)
+            if changed:
+                if log:
+                    admin_log(request=request, is_access=False)
+                return build_permission_refresh_response(message)
+
+            if power not in session.get('permissions', []):
                 if log:
                     admin_log(request=request, is_access=False)
                 if request.method == 'GET':
                     abort(403)
-                else:
-                    return jsonify(success=False, msg="权限不足!")
+                return jsonify(success=False, msg="权限不足!")
 
             if log:
                 admin_log(request=request, is_access=True)
