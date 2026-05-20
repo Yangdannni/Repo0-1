@@ -18,12 +18,17 @@ def authorize(power: str, log: bool = False):
         @login_required
         @wraps(func)
         def wrapper(*args, **kwargs):
-            # 定义管理员的id为1
-            if current_user.username == current_app.config.get("SUPERADMIN"):
+            if getattr(current_user, 'enable', 0) != 1:
+                if log:
+                    admin_log(request=request, is_access=False)
+                if request.method == 'GET':
+                    abort(403)
+                else:
+                    return jsonify(success=False, msg="账号已被禁用或删除")
 
+            if current_user.username == current_app.config.get("SUPERADMIN"):
                 if log:
                     admin_log(request=request, is_access=True)
-
                 return func(*args, **kwargs)
 
             if not power in session.get('permissions'):
