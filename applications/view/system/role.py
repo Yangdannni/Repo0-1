@@ -9,17 +9,17 @@ from applications.extensions import db
 from applications.extensions.init_limit import limiter
 from applications.models import Role, Power, User
 from applications.schemas import RoleOutSchema, PowerOutSchema2
+from applications.schemas.admin_power import flatten_power_tree_items
 
 bp = Blueprint('role', __name__, url_prefix='/role')
 
-# 用户管理
+
 @bp.get('/')
 @authorize("system:role:main")
 def main():
     return render_template('system/role/main.html')
 
 
-# 表格数据
 @bp.get('/data')
 @limiter.limit("60 per minute")
 @authorize("system:role:main")
@@ -35,14 +35,12 @@ def table():
     return table_api(data=RoleOutSchema(many=True).dump(roles), count=roles.total)
 
 
-# 角色增加
 @bp.get('/add')
 @authorize("system:role:add", log=True)
 def add():
     return render_template('system/role/add.html')
 
 
-# 角色增加
 @bp.post('/save')
 @authorize("system:role:add", log=True)
 def save():
@@ -51,8 +49,8 @@ def save():
     data = {
         "details": str_escape(req.get("details")),
         "enable": str_escape(req.get("enable")),
-        "code": str_escape(req.get("roleCode")),  # 角色标识
-        "name": str_escape(req.get("roleName")),  # 角色名称
+        "code": str_escape(req.get("roleCode")),
+        "name": str_escape(req.get("roleName")),
         "sort": str_escape(req.get("sort"))
     }
 
@@ -64,7 +62,6 @@ def save():
 
     data['details'] = details
 
-    # 参数效验
     if not data['sort'].isdigit():
         return fail_api(msg="参数 sort 需为整数")
 
@@ -74,38 +71,37 @@ def save():
     return success_api(msg="添加角色成功")
 
 
-# 角色授权
 @bp.get('/power/<int:_id>')
 @authorize("system:role:power", log=True)
 def power(_id):
     return render_template('system/role/power.html', id=_id)
 
 
-# 获取角色权限
 @bp.get('/getRolePower/<int:id>')
 @authorize("system:role:main", log=True)
 def get_role_power(id):
     role = Role.query.filter_by(id=id).first()
-    check_powers = role.power
-    check_powers_list = []
-    for cp in check_powers:
-        check_powers_list.append(cp.id)
+    check_power_ids = [power.id for power in role.power]
     powers = Power.query.all()
-    power_schema = PowerOutSchema2(many=True)  # 用已继承ma.ModelSchema类的自定制类生成序列化类
-    output = power_schema.dump(powers)  # 生成可序列化对象
-    for i in output:
-        if int(i.get("powerId")) in check_powers_list:
-            i["checkArr"] = "1"
+    output = PowerOutSchema2(many=True).dump(powers)
+    for item in output:
+        if int(item.get("powerId")) in check_power_ids:
+            item["checkArr"] = "1"
         else:
-            i["checkArr"] = "0"
-    res = {
+            item["checkArr"] = "0"
+    output = flatten_power_tree_items(
+        output,
+        id_field='powerId',
+        parent_id_field='parentId',
+        sort_field='sort',
+        children_field='children',
+    )
+    return jsonify({
         "data": output,
         "status": {"code": 200, "message": "默认"}
-    }
-    return jsonify(res)
+    })
 
 
-# 保存角色权限
 @bp.put('/saveRolePower')
 @authorize("system:role:edit", log=True)
 def save_role_power():
@@ -125,7 +121,6 @@ def save_role_power():
     return success_api(msg="授权成功")
 
 
-# 角色编辑
 @bp.get('/edit/<int:id>')
 @authorize("system:role:edit", log=True)
 def edit(id):
@@ -133,7 +128,6 @@ def edit(id):
     return render_template('system/role/edit.html', role=r)
 
 
-# 更新角色
 @bp.put('/update')
 @authorize("system:role:edit", log=True)
 def update():
@@ -162,7 +156,6 @@ def update():
     return success_api(msg="更新角色成功")
 
 
-# 启用用户
 @bp.put('/enable')
 @authorize("system:role:edit", log=True)
 def enable():
@@ -175,7 +168,6 @@ def enable():
     return fail_api(msg="数据错误")
 
 
-# 禁用用户
 @bp.put('/disable')
 @authorize("system:role:edit", log=True)
 def dis_enable():
@@ -188,7 +180,6 @@ def dis_enable():
     return fail_api(msg="数据错误")
 
 
-# 角色删除
 @bp.delete('/remove/<int:id>')
 @authorize("system:role:remove", log=True)
 def remove(id):
@@ -197,7 +188,6 @@ def remove(id):
     if not role:
         return fail_api(msg="角色不存在")
 
-    # 删除该角色的权限和用户
     role.power = []
     role.user = []
 

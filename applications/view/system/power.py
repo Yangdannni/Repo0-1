@@ -8,7 +8,7 @@ from applications.extensions import db
 from applications.extensions.init_limit import limiter
 from applications.models import Power
 from applications.schemas import PowerOutSchema2
-from applications.schemas.admin_power import PowerSchema
+from applications.schemas.admin_power import PowerSchema, build_power_tree_items, flatten_power_tree_items
 
 bp = Blueprint('power', __name__, url_prefix='/power')
 
@@ -24,25 +24,8 @@ def index():
 @authorize("system:power:main")
 def data():
     power = Power.query.all()
-    data = PowerSchema(many=True).dump(power)
-
-    # 创建一个字典，用于存储每个节点的子节点
-    tree = {}
-    for item in data:
-        item["children"] = []
-        tree[item["id"]] = item
-
-    # 构建树形结构
-    root_nodes = []
-    for item in data:
-        parent_id = item["parent_id"] if item["parent_id"] != 0 else None
-        if parent_id is None:
-            root_nodes.append(item)
-        else:
-            if parent_id in tree:
-                tree[parent_id]["children"].append(item)
-
-    return table_api(msg="请求成功", data=root_nodes)
+    serialized_powers = PowerSchema(many=True).dump(power)
+    return table_api(msg="请求成功", data=build_power_tree_items(serialized_powers))
 
 
 @bp.get('/add')
@@ -55,17 +38,21 @@ def add():
 @authorize("system:power:main", log=True)
 def select_parent():
     power = Power.query.all()
-    res = curd.model_to_dicts(schema=PowerOutSchema2, data=power)
-    res.append({"powerId": 0, "powerName": "顶级权限", "parentId": -1})
-    res = {
+    power_data = curd.model_to_dicts(schema=PowerOutSchema2, data=power)
+    power_data = flatten_power_tree_items(
+        power_data,
+        id_field='powerId',
+        parent_id_field='parentId',
+        sort_field='sort',
+        children_field='children',
+    )
+    power_data.append({"powerId": 0, "powerName": "顶级权限", "parentId": -1})
+    return jsonify({
         "status": {"code": 200, "message": "默认"},
-        "data": res
-
-    }
-    return jsonify(res)
+        "data": power_data
+    })
 
 
-# 增加
 @bp.post('/save')
 @authorize("system:power:add", log=True)
 def save():
@@ -91,7 +78,6 @@ def save():
     return success_api(msg="权限添加成功")
 
 
-# 权限编辑
 @bp.get('/edit/<int:_id>')
 @authorize("system:power:edit", log=True)
 def edit(_id):
@@ -104,7 +90,6 @@ def edit(_id):
     return render_template('system/power/edit.html', power=power, icon=icon)
 
 
-# 权限更新
 @bp.put('/update')
 @authorize("system:power:edit", log=True)
 def update():
@@ -132,7 +117,6 @@ def update():
     return success_api(msg="更新权限成功")
 
 
-# 启用权限
 @bp.put('/enable')
 @authorize("system:power:edit", log=True)
 def enable():
@@ -145,12 +129,11 @@ def enable():
     return fail_api(msg="数据错误")
 
 
-# 禁用权限
 @bp.put('/disable')
 @authorize("system:power:edit", log=True)
 def dis_enable():
     _id = request.get_json(force=True).get('powerId')
-    if id:
+    if _id:
         res = curd.disable_status(Power, _id)
         if not res:
             return fail_api(msg="出错啦")
@@ -158,7 +141,6 @@ def dis_enable():
     return fail_api(msg="数据错误")
 
 
-# 权限删除
 @bp.delete('/remove/<int:id>')
 @authorize("system:power:remove", log=True)
 def remove(id):
@@ -172,11 +154,9 @@ def remove(id):
 
     if r:
         return success_api(msg="删除成功")
-    else:
-        return fail_api(msg="删除失败")
+    return fail_api(msg="删除失败")
 
 
-# 批量删除
 @bp.delete('/batchRemove')
 @authorize("system:power:remove", log=True)
 def batch_remove():
@@ -186,16 +166,13 @@ def batch_remove():
         return fail_api(msg="未提供删除 ID")
 
     for id in ids:
-
         if not id.isdigit():
             db.session.rollback()
             return fail_api(msg="参数提供错误")
 
         id = int(id)
-
         power = Power.query.filter_by(id=id).first()
         if power:
-            # 清空关联的角色（如果需要）
             power.role = []
             db.session.delete(power)
 
