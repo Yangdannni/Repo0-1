@@ -42,3 +42,46 @@ class PowerOutSchema2(ma.Schema):  # 序列化类
     create_time = fields.DateTime()
     update_time = fields.DateTime()
     enable = fields.Integer()
+
+
+def _norm_id(val):
+    if val is None or val == "":
+        return 0
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return val
+
+
+def _norm_sort(val):
+    try:
+        return int(val)
+    except (TypeError, ValueError):
+        return 0
+
+
+def build_permission_tree(items, id_field="id", parent_id_field="parent_id",
+                         sort_field="sort", children_field="children"):
+    nodes = [dict(it) for it in items]
+    node_map = {}
+    for node in nodes:
+        node[children_field] = []
+        node_map[_norm_id(node.get(id_field))] = node
+
+    roots = []
+    for node in nodes:
+        pid = _norm_id(node.get(parent_id_field))
+        if pid == 0 or pid not in node_map:
+            roots.append(node)
+        else:
+            node_map[pid][children_field].append(node)
+
+    def _sort(ns):
+        ns.sort(key=lambda n: (_norm_sort(n.get(sort_field)),
+                               _norm_id(n.get(id_field))))
+        for n in ns:
+            if n[children_field]:
+                _sort(n[children_field])
+
+    _sort(roots)
+    return roots

@@ -8,7 +8,7 @@ from applications.extensions import db
 from applications.extensions.init_limit import limiter
 from applications.models import Power
 from applications.schemas import PowerOutSchema2
-from applications.schemas.admin_power import PowerSchema
+from applications.schemas.admin_power import PowerSchema, build_permission_tree
 
 bp = Blueprint('power', __name__, url_prefix='/power')
 
@@ -24,25 +24,8 @@ def index():
 @authorize("system:power:main")
 def data():
     power = Power.query.all()
-    data = PowerSchema(many=True).dump(power)
-
-    # 创建一个字典，用于存储每个节点的子节点
-    tree = {}
-    for item in data:
-        item["children"] = []
-        tree[item["id"]] = item
-
-    # 构建树形结构
-    root_nodes = []
-    for item in data:
-        parent_id = item["parent_id"] if item["parent_id"] != 0 else None
-        if parent_id is None:
-            root_nodes.append(item)
-        else:
-            if parent_id in tree:
-                tree[parent_id]["children"].append(item)
-
-    return table_api(msg="请求成功", data=root_nodes)
+    serialized_powers = PowerSchema(many=True).dump(power)
+    return table_api(msg="请求成功", data=build_permission_tree(serialized_powers))
 
 
 @bp.get('/add')
