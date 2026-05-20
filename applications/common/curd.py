@@ -117,3 +117,82 @@ def disable_status(model: db.Model, id):
         db.session.commit()
         return True
     return False
+
+
+def build_tree_from_list(data, id_field='id', parent_id_field='parent_id', sort_field='sort', children_field='children'):
+    """
+    从列表数据构建树形结构。
+
+    :param data: 包含树形节点的列表
+    :param id_field: 节点 ID 字段名
+    :param parent_id_field: 父节点 ID 字段名
+    :param sort_field: 排序字段名
+    :param children_field: 子节点字段名
+    :return: 树的根节点列表
+    """
+    # 创建节点索引
+    node_map = {}
+    for item in data:
+        item[children_field] = []
+        node_map[item[id_field]] = item
+
+    # 构建树形结构
+    root_nodes = []
+    for item in data:
+        parent_id = item[parent_id_field] if item[parent_id_field] != 0 else None
+        if parent_id is None:
+            root_nodes.append(item)
+        else:
+            if parent_id in node_map:
+                node_map[parent_id][children_field].append(item)
+
+    # 排序
+    def sort_nodes(nodes):
+        if sort_field:
+            nodes.sort(key=lambda x: x[sort_field])
+        for node in nodes:
+            if node[children_field]:
+                sort_nodes(node[children_field])
+
+    sort_nodes(root_nodes)
+    return root_nodes
+
+
+def build_tree_ordered_dict(data, id_field='id', parent_id_field='parent_id', sort_field='sort', children_field='children'):
+    """
+    使用 OrderedDict 方式构建树形结构（与 rights.py 原逻辑保持一致）。
+
+    :param data: 包含树形节点的列表
+    :param id_field: 节点 ID 字段名
+    :param parent_id_field: 父节点 ID 字段名
+    :param sort_field: 排序字段名
+    :param children_field: 子节点字段名
+    :return: 树的根节点列表
+    """
+    from collections import OrderedDict
+    import copy
+
+    # 先排序：按 parent_id 和 id 倒序
+    data.sort(key=lambda x: (x[parent_id_field], x[id_field]), reverse=True)
+
+    menu_dict = OrderedDict()
+    for _dict in data:
+        if _dict[id_field] in menu_dict:
+            # 当前节点添加子节点
+            _dict[children_field] = copy.deepcopy(menu_dict[_dict[id_field]])
+            if sort_field:
+                _dict[children_field].sort(key=lambda item: item[sort_field])
+            # 删除子节点
+            del menu_dict[_dict[id_field]]
+
+        if _dict[parent_id_field] not in menu_dict:
+            menu_dict[_dict[parent_id_field]] = [_dict]
+        else:
+            menu_dict[_dict[parent_id_field]].append(_dict)
+
+    # 获取根节点（parent_id 为 0）并排序
+    root_nodes = menu_dict.get(0, [])
+    if sort_field:
+        root_nodes.sort(key=lambda item: item[sort_field])
+
+    return root_nodes

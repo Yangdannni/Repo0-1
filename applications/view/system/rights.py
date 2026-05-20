@@ -1,12 +1,10 @@
-import copy
-from collections import OrderedDict
-
 from flask import jsonify, current_app, Blueprint, render_template
 from flask_login import login_required, current_user
 
 from ...common.utils.http import table_api
 from ...models import Power
 from ...schemas import PowerOutSchema
+from ...common.curd import model_to_dicts, build_tree_ordered_dict
 
 bp = Blueprint('rights', __name__, url_prefix='/rights')
 
@@ -220,42 +218,14 @@ def menu():
 
         power_schema = PowerOutSchema(many=True)  # 用已继承 ma.ModelSchema 类的自定制类生成序列化类
         power_dict = power_schema.dump(powers)  # 生成可序列化对象
-        power_dict.sort(key=lambda x: (x['parent_id'], x['id']), reverse=True)
-
-        menu_dict = OrderedDict()
-        for _dict in power_dict:
-            if _dict['id'] in menu_dict:
-                # 当前节点添加子节点
-                _dict['children'] = copy.deepcopy(menu_dict[_dict['id']])
-                _dict['children'].sort(key=lambda item: item['sort'])
-                # 删除子节点
-                del menu_dict[_dict['id']]
-
-            if _dict['parent_id'] not in menu_dict:
-                menu_dict[_dict['parent_id']] = [_dict]
-            else:
-                menu_dict[_dict['parent_id']].append(_dict)
-        return jsonify(sorted(menu_dict.get(0), key=lambda item: item['sort']))
+        menu_tree = build_tree_ordered_dict(power_dict)
+        return jsonify(menu_tree)
     else:
         powers = Power.query.filter(Power.enable == 1).all()
         power_schema = PowerOutSchema(many=True)  # 用已继承 ma.ModelSchema 类的自定制类生成序列化类
         power_dict = power_schema.dump(powers)  # 生成可序列化对象
-        power_dict.sort(key=lambda x: (x['parent_id'], x['id']), reverse=True)
-
-        menu_dict = OrderedDict()
-        for _dict in power_dict:
-            if _dict['id'] in menu_dict:
-                # 当前节点添加子节点
-                _dict['children'] = copy.deepcopy(menu_dict[_dict['id']])
-                _dict['children'].sort(key=lambda item: item['sort'])
-                # 删除子节点
-                del menu_dict[_dict['id']]
-
-            if _dict['parent_id'] not in menu_dict:
-                menu_dict[_dict['parent_id']] = [_dict]
-            else:
-                menu_dict[_dict['parent_id']].append(_dict)
-        return jsonify(sorted(menu_dict.get(0), key=lambda item: item['sort']))
+        menu_tree = build_tree_ordered_dict(power_dict)
+        return jsonify(menu_tree)
 
 
 # 控制台页面
