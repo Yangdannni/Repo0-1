@@ -37,6 +37,20 @@
     <span style="color: red">失败</span>
     {{# } }}'|safe }}
 </script>
+<script type="text/html" id="log-login-toolbar">
+    {% if authorize("system:log:main") %}
+    <button class="layui-btn layui-btn-sm" lay-event="export">
+        <i class="layui-icon layui-icon-export"></i> 导出CSV
+    </button>
+    {% endif %}
+</script>
+<script type="text/html" id="log-operate-toolbar">
+    {% if authorize("system:log:main") %}
+    <button class="layui-btn layui-btn-sm" lay-event="export">
+        <i class="layui-icon layui-icon-export"></i> 导出CSV
+    </button>
+    {% endif %}
+</script>
 {% include 'system/common/footer.html' %}
 <script>
     layui.use(['table', 'form', 'jquery', 'element', 'util'], function () {
@@ -65,7 +79,7 @@
             page: true,
             cols: cols,
             skin: 'line',
-            toolbar: false
+            toolbar: '#log-operate-toolbar'
         })
 
         table.render({
@@ -74,7 +88,7 @@
             page: true,
             cols: JSON.parse(JSON.stringify(cols)),  // 复制对象
             skin: 'line',
-            toolbar: false
+            toolbar: '#log-login-toolbar'
         })
 
         form.on('submit(dict-type-query)', function (data) {
@@ -91,6 +105,20 @@
         table.on('tool(log-login-table)', function (obj) {
             if (obj.event === 'details') {
                 window.info(obj)
+            }
+        })
+
+        // 登录日志工具栏事件
+        table.on('toolbar(log-login-table)', function (obj) {
+            if (obj.event === 'export') {
+                window.location.href = MODULE_PATH + 'exportLoginLog'
+            }
+        })
+
+        // 操作日志工具栏事件
+        table.on('toolbar(log-operate-table)', function (obj) {
+            if (obj.event === 'export') {
+                window.location.href = MODULE_PATH + 'exportOperateLog'
             }
         })
 
